@@ -294,6 +294,17 @@ if [ -n "$HONK_PKG_DIR" ] && [ -f "$HONK_PKG_DIR/build_honk_core.sh" ]; then
 		*)   HONK_ASSET_ARCH="aarch64_generic" ;;
 	esac
 
+	# 关键：上游 2026-11-28 起重构了 honk 包结构，仓库里不再提供 files/ 目录
+	# （honk/ 下只剩 Makefile、build_honk_core.sh、honk_toolchain.sh）。
+	# 旧版 files/ 里除 honk-core.bin 外的 config.d/ config.dae/ honk.config/
+	# honk.init 也已移除 —— 新版 Package/honk/install 只安装 usr/bin/honk-core，
+	# 不再引用那些文件，所以它们不是缺失，是不再需要。
+	#   build_honk_core.sh 自己在编译路径里会 mkdir -p 目标目录（其 L161），
+	# 但预置路径不经过那里，因此这里必须自己建目录，否则 cp 直接失败：
+	#   cp: cannot create regular file '.../files/honk-core.bin': No such file or directory
+	# 随后 build_honk_core.sh --if-needed 发现 bin 不存在，退回 zig 现场
+	# 编译（runner 无 zig）→ Compile Firmware exit 2。
+	mkdir -p "$HONK_PKG_DIR/files"
 	HONK_BIN="$HONK_PKG_DIR/files/honk-core.bin"
 	rm -f "$HONK_BIN.stamp"      # 有 stamp 会强制重新编译，必须清掉
 
