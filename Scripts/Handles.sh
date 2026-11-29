@@ -352,6 +352,18 @@ fi
 # =================================================================
 # 3. 主题与 UI 界面定制
 # =================================================================
+
+# 关闭 GnuTLS 的 TPM2 自动探测，避免引入未声明的 TSS2 依赖
+# 同步自上游 66760ee。gnutls 的 Makefile 里 CONFIG_GNUTLS_TPM 只控制
+# --without-tpm（TPM 1.2），TPM 2.0 的 --without-tpm2 无人管：构建环境
+# 里若存在 tss2 库，configure 会自动探测并链接它，而 DEPENDS 未声明 ——
+# 编译期静默通过，运行期 libgnutls 加载 libtss2 失败才是真正代价。
+GNUTLS_MK="$FEEDS_DIR/packages/libs/gnutls/Makefile"
+if [ -f "$GNUTLS_MK" ] && ! grep -q 'without-tpm2' "$GNUTLS_MK"; then
+	sed -i '/package.mk/a CONFIGURE_ARGS += --without-tpm2' "$GNUTLS_MK" && \
+		echo "gnutls TPM2 auto-detection has been disabled!"
+fi
+
 # 修改 argon 主题字体和颜色
 ARGON_CONF="$(find "$PKG_PATH" -type f -path "*/luci-app-argon-config/root/etc/config/argon" -print -quit 2>/dev/null)"
 if [ -f "$ARGON_CONF" ]; then
@@ -360,10 +372,28 @@ if [ -f "$ARGON_CONF" ]; then
 fi
 
 # 修改 aurora 菜单式样
-if [ -d "$PKG_PATH/luci-app-aurora-config" ]; then
-	find "$PKG_PATH/luci-app-aurora-config/root/usr/share/aurora/" -type f -name '*.template' -exec \
+# 用 find 定位模板目录并以其为守卫：上游 66760ee 把守卫从「包目录存在」
+# 改成「目标文件存在」，避免包存在但模板路径变动时 sed/find 白跑一趟。
+AURORA_DIR="$(find "$PKG_PATH" -type d -path "*/luci-app-aurora-config/root/usr/share/aurora" -print -quit 2>/dev/null)"
+if [ -d "$AURORA_DIR" ]; then
+	find "$AURORA_DIR" -type f -name '*.template' -exec \
 		sed -i "s/nav_type '.*'/nav_type 'dropdown'/g; s/struct_radius_base '.*'/struct_radius_base '0.125rem'/g" {} + 2>/dev/null && \
 		echo "theme-aurora has been customized!"
+fi
+
+# 修复 vantage 表单说明宽度和进度条标签字体
+# 同步自上游 66760ee（该提交本身只做了路径变量化重构，本段内容与之等价）。
+# 修复 anothaDev/luci-theme-vantage 两个上游缺陷：
+#   #51 表单说明 max-width 76ch/80ch/70ch 过宽，挤压窄屏
+#   #52 进度条标签强制 font: 500 ... var(--mono)，与原主题字族不一致
+VANTAGE_CSS="$(find "$PKG_PATH" -type f -path "*/luci-theme-vantage/luci-theme-vantage/htdocs/luci-static/vantage/vantage.css" -print -quit 2>/dev/null)"
+if [ -f "$VANTAGE_CSS" ]; then
+	sed -i \
+		-e '/^\.cbi-map-descr {/,/^}/ { /max-width: 76ch;/d; }' \
+		-e 's/^\(\.cbi-section-descr { \)max-width: 80ch; /\1/' \
+		-e '/^\.cbi-value-description {/,/^}/ { /max-width: 70ch;/d; }' \
+		-e '/^\/\* progress bars: thin track/,$ { /^\.cbi-progressbar::before {/,/^}/ { s/^[[:space:]]*font: 500 var(--fs-micro)\/1\.2 var(--mono);/	font: inherit; line-height: normal;/; } }' \
+		"$VANTAGE_CSS" && echo "theme-vantage has been customized!"
 fi
 
 # 修改 mini-diskmanager 菜单位置
