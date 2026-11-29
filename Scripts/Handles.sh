@@ -313,9 +313,17 @@ if [ -n "$HONK_PKG_DIR" ] && [ -f "$HONK_PKG_DIR/build_honk_core.sh" ]; then
 				-H "Authorization: Bearer ${GITHUB_TOKEN}" \
 				-H "Accept: application/vnd.github+json" "$HONK_API" 2>/dev/null)"
 		fi
+		# 关键：上游自 2026-11-28 起把 dae 与 honk 合并进同一个 release
+		# （tag: daeuniverse_*_honk_*_dae_*），assets 里两者命名结构完全相同：
+		#   dae_2026.11.28.a2cc108-r1_aarch64_generic-openwrt-24.10.8.ipk
+		#   honk_2026.11.28.912157f-r1_aarch64_generic-openwrt-24.10.8.ipk
+		# 只靠 "-openwrt-*.ipk$" + contains(arch) 会同时命中两者，且 dae 按
+		# 字母序排在前面，head -n1 会取到 dae 的 ipk → 解包找不到
+		# usr/bin/honk-core → 预置失败 → 退回 zig 现场编译 → Compile
+		# Firmware exit 2。必须用 startswith("honk") 锁死包名。
 		HONK_URL="$(printf '%s' "$HONK_JSON" \
 			| jq -r --arg a "$HONK_ASSET_ARCH" \
-			  '.assets[]? | select(.name | test("-openwrt-[0-9.]+\\.ipk$")) | select(.name | contains($a)) | .browser_download_url' \
+			  '.assets[]? | select(.name | startswith("honk")) | select(.name | test("-openwrt-[0-9.]+\\.ipk$")) | select(.name | contains($a)) | .browser_download_url' \
 			2>/dev/null | head -n1)"
 
 		HONK_TMP="$(mktemp -d)"
