@@ -49,4 +49,11 @@ CONFIG_PACKAGE_kmod-nft-queue=y
 CONFIG_PACKAGE_v2ray-geoip=y
 CONFIG_PACKAGE_v2ray-geosite=y
 CONFIG_PACKAGE_honk=y
-CONFIG_PACKAGE_luci-app-honk=y
+#honk 界面：上游 2026-11-28 起 luci-app-honk 被 luci-app-daeuniverse 取代
+#（统一界面，同时支持 honk 与 dae 两个引擎）。
+#注意其 LUCI_DEPENDS 里 +DAEU_WITH_HONK:honk 与 +DAEU_WITH_DAE:dae 的 default 均为 y，
+#即选中界面会连带拉入两个引擎；本目标只要 honk，故显式关掉 dae，避免多出
+#dae / dae-geoip / dae-geosite 三包与对应配置目录。
+CONFIG_PACKAGE_luci-app-daeuniverse=y
+CONFIG_DAEU_WITH_HONK=y
+CONFIG_DAEU_WITH_DAE=n

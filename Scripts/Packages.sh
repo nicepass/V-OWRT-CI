@@ -35,6 +35,18 @@ UPDATE_PACKAGE() {
 
 	# 处理克隆的仓库
 	if [[ "$PKG_SPECIAL" == "pkg" ]]; then
+		# 构造 find 的多个 -iname 条件，支持一个仓库里提取多个包目录。
+		# 背景：上游 QiuSimons/luci-app-honk 改名 luci-app-daeuniverse 后，
+		# 仓库里 honk/（核心）与 luci-app-daeuniverse/（界面）是两个包，
+		# 原实现只按 -iname "*$PKG_NAME*" 匹配，只会提取 honk/，
+		# 界面目录被整仓 rm -rf 一并删掉。
+		# 现在把 PKG_LIST（第1参数 + 第5参数的自定义名称列表）全部纳入匹配。
+		local FIND_ARGS=()
+		for NAME in "${PKG_LIST[@]}"; do
+			[ -z "$NAME" ] && continue
+			[ ${#FIND_ARGS[@]} -gt 0 ] && FIND_ARGS+=("-o")
+			FIND_ARGS+=("-iname" "*$NAME*")
+		done
 		# 用 mv 而非 cp：当外层目录名与内层包目录同名时（如
 		# luci-app-qmodem-generic/luci-app-qmodem-generic/），cp -rf 会
 		# 把内容复制进已存在的同名外层目录（自我嵌套），随后 rm -rf 外层
@@ -42,7 +54,7 @@ UPDATE_PACKAGE() {
 		# 先把匹配项全部移到临时区，再清理仓库，最后统一归位，
 		# 这样多个匹配目录（如 OpenClash 同时含 luci-app-openclash 和
 		# openclash）都不会因中途 rm -rf 而丢失。
-		PKG_MATCHES=$(find ./$REPO_NAME/*/ -maxdepth 3 -type d -iname "*$PKG_NAME*" 2>/dev/null)
+		PKG_MATCHES=$(find ./$REPO_NAME/*/ -maxdepth 3 -type d \( "${FIND_ARGS[@]}" \) 2>/dev/null)
 		if [ -n "$PKG_MATCHES" ]; then
 			mkdir -p "./_pkg_extract_$$"
 			for PKG_DIR in $PKG_MATCHES; do
@@ -129,7 +141,12 @@ UPDATE_PACKAGE "timecontrol" "sirpdboy/luci-app-timecontrol" "main"
 # 导致 clone 报 `Remote branch honk_415.3_pre1-r1 not found in upstream origin`。
 # 现在的做法是在 Handles.sh 里预置官方 release 的预编译 honk-core 二进制，
 # 让 build_honk_core.sh 的 --if-needed 直接跳过编译。详见 Handles.sh 的 2c 段。
-UPDATE_PACKAGE "honk" "QiuSimons/luci-app-honk" "master" "pkg"
+# 上游 2026-11-28 起仓库由 QiuSimons/luci-app-honk 改名 QiuSimons/luci-app-daeuniverse，
+# 包结构变为 honk/（核心）+ dae/（dae 核心）+ luci-app-daeuniverse/（统一界面）。
+# 界面包 LUCI_DEPENDS 含 +DAEU_WITH_HONK:honk +DAEU_WITH_DAE:dae，两者 default 均 y，
+# 即选中界面会同时拉入 honk 与 dae —— 只要 honk 的目标需在 Config 显式写 DAEU_WITH_DAE=n。
+# 第 5 参数必须带 luci-app-daeuniverse，否则 pkg 模式只按 "honk" 匹配、界面目录会被删掉。
+UPDATE_PACKAGE "honk" "QiuSimons/luci-app-daeuniverse" "master" "pkg" "luci-app-daeuniverse"
 # viking 包组：上游 64b8aea 新增 miniupnpd 与 luci-app-upnp
 # （此前 upnp 编译报错的问题上游已修复，故一并取入）
 UPDATE_PACKAGE "viking" "VIKINGYFY/packages" "main" "" "axonhub gecoosac miniupnpd sing-box luci-app-homeproxy luci-app-upnp luci-app-wolultra"
