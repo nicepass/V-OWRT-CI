@@ -478,6 +478,81 @@ jobs:
 
           make defconfig -j$(nproc) && make clean -j$(nproc)
 
+      # ── honk 预置结果的前置校验 ──
+      # 背景：honk 的 honk-core 是 Rust+eBPF 产物，runner 上没有 zig，
+      # 无法现场编译。Custom Packages 阶段（Scripts/Handles.sh）会从上游
+      # release 下载预编译 ipk 并提取 usr/bin/honk-core 预置进源码树。
+      #
+      # 该预置已因上游改动失效过两次：
+      #   2026-11-08  asset 命名从 aarch64_generic-aarch64_generic 塌缩为单段
+      #   2026-11-28  dae 与 honk 合并进同一 release，过滤条件同时命中两者，
+      #               dae 字母序在前被 head -n1 取走，解包找不到 honk-core
+      # 两次都表现为 Compile Firmware 中段 exit 2，而注解只有一句
+      # "Process completed with exit code 2"（job 日志被 Azure Blob 401 挡住），
+      # 排查必须靠 release asset 比对，代价是白跑完 Download Packages 的
+      # 70-95 分钟才失败。
+      #
+      # 此步骤在 Download Packages 之前把「预置是否成功」变成显式判据：
+      # Config 选中了 honk 却没有 honk-core.bin，立即失败并指向根因。
+      - name: Verify honk prebuilt
+        if: ${{ !inputs.WRT_TEST }}
+        run: |
+          cd ./wrt/
+
+          # 未选中 honk 的目标直接跳过（绝大多数目标不含 honk）
+          if ! grep -qE '^CONFIG_PACKAGE_honk=[ym]' .config 2>/dev/null; then
+            echo "honk not selected in this target, skip verification."
+            exit 0
+          fi
+
+          echo "honk is selected in .config, verifying prebuilt honk-core..."
+
+          # 先定位 honk 包目录再检查 files/honk-core.bin。
+          # maxdepth 4 覆盖两种真实布局：
+          #   package/honk                          （Packages.sh 直接 clone，depth 2）
+          #   package/feeds/<feed>/honk             （经 feeds 安装，depth 4）
+          # 不用一次 find 到 honk-core.bin，是因为后者在 feeds 布局下 depth 达 6，
+          # 要么放宽 maxdepth 拖慢遍历（package 下数百个包），要么漏判。
+          HONK_PKG=$(find package -maxdepth 4 -type d -name honk -print -quit 2>/dev/null)
+          HONK_BIN=""
+          if [ -n "$HONK_PKG" ] && [ -f "$HONK_PKG/files/honk-core.bin" ]; then
+            HONK_BIN="$HONK_PKG/files/honk-core.bin"
+          fi
+
+          if [ -z "$HONK_BIN" ]; then
+            echo "::error title=honk-core 缺失::$WRT_CONFIG 选中了 honk，但找不到 honk-core.bin（honk 包目录: ${HONK_PKG:-未找到}）。"
+            echo ""
+            echo "可能原因（按历史发生概率排序）："
+            echo "  1. 上游 QiuSimons/luci-app-honk 的 release asset 命名再次变更，"
+            echo "     Scripts/Handles.sh 的 jq 过滤匹配不上 —— 查 Custom Packages 日志里"
+            echo "     是否有 'WARNING: failed to fetch honk ipk' 及其后打印的 assets 列表。"
+            echo "  2. 上游把其他包（如 dae）混入同一个 release，且字母序在本包之前，"
+            echo "     导致 head -n1 取错包。需确认过滤链最前面的 startswith(\"honk\") 是否仍在。"
+            echo "  3. 下载成功但 ipk 结构变化（不再是 gzip tar / data.tar.gz 里无 usr/bin/honk-core）。"
+            echo ""
+            echo "若放行，Compile Firmware 会退回 zig 现场编译并必然失败（runner 无 zig），"
+            echo "且要白跑 Download Packages 的 70-95 分钟。故在此提前终止。"
+            exit 1
+          fi
+
+          HONK_SIZE=$(stat -c%s "$HONK_BIN" 2>/dev/null || echo 0)
+          echo "  found: $HONK_BIN (${HONK_SIZE} bytes)"
+          file "$HONK_BIN" 2>/dev/null | sed 's/^/  /' || true
+
+          # honk-core 是静态链接的 ELF，正常 27-30MB。过小说明解包不完整。
+          if [ "$HONK_SIZE" -lt 10000000 ]; then
+            echo "::error title=honk-core 异常::$HONK_BIN 仅 ${HONK_SIZE} 字节，远小于正常体积（约 28MB），预置包可能不完整或解包失败。"
+            exit 1
+          fi
+
+          # 有 stamp 会让 build_honk_core.sh --if-needed 强制重编译，必须不存在
+          if [ -f "$HONK_BIN.stamp" ]; then
+            echo "::error title=honk-core stamp 残留::发现 $HONK_BIN.stamp，会让 build_honk_core.sh 忽略预置并尝试现场编译（runner 无 zig，必然失败）。"
+            exit 1
+          fi
+
+          echo "OK: honk prebuilt honk-core is ready (${HONK_SIZE} bytes), zig rebuild will be skipped."
+
       - name: Prepare Rust Toolchain
         if: ${{ !inputs.WRT_TEST }}
         run: |
