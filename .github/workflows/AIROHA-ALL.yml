@@ -35,11 +35,11 @@ jobs:
       fail-fast: false
       #max-parallel: 3
       matrix:
-        # 只保留 AN7581：手上仅有 Nokia XG-040G-MD 一台设备。
-        # AN7583 的 Config 文件保留在 Config/AIROHA-AN7583.txt 备用，
-        # 需要时把 AIROHA-AN7583 加回本列表即可（注意 an7583 无 KERNEL_SIZE 之外的
-        # 平台差异，其 image/an7583.mk 仅 5 个设备）。
-        CONFIG: [AIROHA-AN7581]
+        # 两个 PON 光猫目标：XG-040G-MD（an7581）与 XG-040G-MF（an7583）。
+        # 两者 Config 除平台名与 NPU 固件包名外完全一致，插件栈相同。
+        # 平台差异（PCS/PINCTRL/PHY 的 7581 vs 7583 变体、CONFIG_NET_AIROHA_NPU）
+        # 由各自 target/linux/airoha/<subtarget>/config-6.18 处理，无需在此声明。
+        CONFIG: [AIROHA-AN7581, AIROHA-AN7583]
         SOURCE: [pbs05/ponwrt]
         BRANCH: [master]
 
