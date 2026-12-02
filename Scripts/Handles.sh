@@ -415,11 +415,12 @@ if [ -f "$VANTAGE_CSS" ]; then
 		"$VANTAGE_CSS" && echo "theme-vantage has been customized!"
 fi
 
-# 修改 mini-diskmanager 菜单位置
-DISKMAN_JSON="$(find "$PKG_PATH" -type f -name "luci-app-mini-diskmanager.json" -print -quit 2>/dev/null)"
-if [ -f "$DISKMAN_JSON" ]; then
-	sed -i "s/services/system/g" "$DISKMAN_JSON" && echo "mini-diskmanager has been moved to System menu!"
-fi
+# 注：原「修改 mini-diskmanager 菜单位置」补丁段已移除。
+# 上游 1d5d27c 把包从 4IceG/luci-app-mini-diskmanager 换成
+# VIKINGYFY/packages 的 luci-app-diskmanager（PKG_NAME 也变了），
+# 旧补丁靠 find -name "luci-app-mini-diskmanager.json" 定位，改名后
+# 必然找不到、静默失效；而新包的菜单本来就是 admin/system/diskmanager，
+# 不需要把 services 改成 system。故整段删除而非改文件名。
 
 # =================================================================
 # 4. Tailscale & sing-box 启动脚本与 Makefile 兼容配置
