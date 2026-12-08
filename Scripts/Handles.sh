@@ -305,8 +305,19 @@ if [ -n "$HONK_PKG_DIR" ] && [ -f "$HONK_PKG_DIR/build_honk_core.sh" ]; then
 	# 随后 build_honk_core.sh --if-needed 发现 bin 不存在，退回 zig 现场
 	# 编译（runner 无 zig）→ Compile Firmware exit 2。
 	mkdir -p "$HONK_PKG_DIR/files"
+	# ★2026-12-08 关键变更：上游 commit 08d2acc7（05:05Z，
+	# "fix(build): validate cached core artifacts and version metadata"）
+	# 把 build_honk_core.sh 的复用判据【反转】了：
+	#   旧逻辑：bin 存在 && 无 stamp          → 复用（exit 0）
+	#   新逻辑：bin 存在 && stamp 存在且匹配  → 复用；无 stamp → 判定 stale
+	#           → 打印 "Invalid or stale honk metadata/binary; rebuilding"
+	#           → 走 zig + cargo-zigbuild + bpf-linker + nightly 现场编译
+	#           → runner 无这些工具链 → Compile Firmware exit 2
+	# 所以「不放 stamp」从帮忙变成了致命伤。现在必须在预置完成后按上游算法
+	# 写出一份内容完全匹配的 stamp（格式 format=2），见下方 2d 段。
+	# 现象对照：同一 commit 5527132 在 12-02 全部成功、12-08 全部失败，
+	# 差别只在上游脚本这 48 行，代码未变。
 	HONK_BIN="$HONK_PKG_DIR/files/honk-core.bin"
-	rm -f "$HONK_BIN.stamp"      # 有 stamp 会强制重新编译，必须清掉
 
 	if [ -s "$HONK_BIN" ]; then
 		echo "honk: prebuilt honk-core already present, skip seeding"
@@ -365,6 +376,43 @@ if [ -n "$HONK_PKG_DIR" ] && [ -f "$HONK_PKG_DIR/build_honk_core.sh" ]; then
 			  | jq -r '.assets[]?.name' 2>/dev/null | sed 's/^/  honk:   /' | head -20
 		fi
 		rm -rf "$HONK_TMP"
+	fi
+
+	# ---------------------------------------------------------------
+	# 2d. 生成 build_honk_core.sh 认可的 .stamp（上游 2026-12-08 起必需）
+	# ---------------------------------------------------------------
+	# 必须严格照抄上游 artifact_metadata 的拼装方式，任一字段不符即被判
+	# stale 而强制现场编译：
+	#   BUILD_METADATA = format=2 / core=honk / source_url / revision /
+	#                    target / recipe=sha256(build_honk_core.sh) /
+	#                    toolchain_recipe=sha256(honk_toolchain.sh) /
+	#                    RUSTFLAGS / CARGO_ENCODED_RUSTFLAGS
+	#   stamp 文件     = BUILD_METADATA 换行 + sha256=<bin 的 sha256>
+	# 两个 sha256 都是在「当前 checkout 的文件」上算的，与编译时读到的是
+	# 同一份，所以能对上；arch 放宽补丁已在上方执行，必须先补丁后算 hash。
+	if [ -s "$HONK_BIN" ]; then
+		HONK_SRC_URL="$(sed -n 's/^[[:space:]]*HONK_SRC_URL:=//p' "$HONK_PKG_DIR/Makefile" 2>/dev/null | head -n 1)"
+		HONK_SRC_VER="$(sed -n 's/^[[:space:]]*HONK_SRC_VERSION:=//p' "$HONK_PKG_DIR/Makefile" 2>/dev/null | head -n 1)"
+		case "${WRT_TARGET:-}" in
+			x86) HONK_RUST_TARGET="x86_64-unknown-linux-musl" ;;
+			*)   HONK_RUST_TARGET="aarch64-unknown-linux-musl" ;;
+		esac
+		if [ -n "$HONK_SRC_URL" ] && [ -n "$HONK_SRC_VER" ] && \
+		   [ -f "$HONK_PKG_DIR/build_honk_core.sh" ] && \
+		   [ -f "$HONK_PKG_DIR/honk_toolchain.sh" ]; then
+			HONK_META="$(printf '%s\n' 'format=2' 'core=honk' \
+				"source_url=$HONK_SRC_URL" "revision=$HONK_SRC_VER" \
+				"target=$HONK_RUST_TARGET" \
+				"recipe=$(sha256sum "$HONK_PKG_DIR/build_honk_core.sh" | cut -d' ' -f1)" \
+				"toolchain_recipe=$(sha256sum "$HONK_PKG_DIR/honk_toolchain.sh" | cut -d' ' -f1)" \
+				"RUSTFLAGS=${RUSTFLAGS:-}" "CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS:-}")"
+			printf '%s\nsha256=%s\n' "$HONK_META" \
+				"$(sha256sum "$HONK_BIN" | cut -d' ' -f1)" > "$HONK_BIN.stamp"
+			echo "honk: wrote stamp target=$HONK_RUST_TARGET revision=$HONK_SRC_VER"
+		else
+			echo "WARNING: honk source metadata incomplete (Makefile/scripts missing);"
+			echo "WARNING: stamp not written -> build_honk_core.sh will rebuild and fail."
+		fi
 	fi
 fi
 

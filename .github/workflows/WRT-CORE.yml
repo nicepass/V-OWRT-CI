@@ -545,11 +545,28 @@ jobs:
             exit 1
           fi
 
-          # 有 stamp 会让 build_honk_core.sh --if-needed 强制重编译，必须不存在
-          if [ -f "$HONK_BIN.stamp" ]; then
-            echo "::error title=honk-core stamp 残留::发现 $HONK_BIN.stamp，会让 build_honk_core.sh 忽略预置并尝试现场编译（runner 无 zig，必然失败）。"
+          # ★2026-12-08：上游 commit 08d2acc7 把 build_honk_core.sh 的复用判据
+          # 反转了 —— 旧逻辑「bin 存在且无 stamp → 复用」已废止，新逻辑要求
+          # stamp 存在【且内容与 artifact_metadata 完全一致】才复用，否则判定
+          # stale 并强制 zig 现场编译（runner 无 zig → Compile Firmware exit 2）。
+          # 因此这里从「stamp 必须不存在」改为「stamp 必须存在且 sha256 对得上」。
+          if [ ! -f "$HONK_BIN.stamp" ]; then
+            echo "::error title=honk-core stamp 缺失::$HONK_BIN.stamp 不存在。上游 2026-12-08 起 build_honk_core.sh 无 stamp 即重建，runner 无 zig 必然失败。"
+            echo "  预期由 Scripts/Handles.sh 的 2d 段生成，检查 Custom Packages 日志里是否打印 'honk: wrote stamp' 或 'WARNING: honk source metadata incomplete'。"
             exit 1
           fi
+          STAMP_BIN_SHA=$(sed -n 's/^sha256=//p' "$HONK_BIN.stamp" | head -n 1)
+          REAL_BIN_SHA=$(sha256sum "$HONK_BIN" | cut -d' ' -f1)
+          if [ -z "$STAMP_BIN_SHA" ]; then
+            echo "::error title=honk-core stamp 格式错误::$HONK_BIN.stamp 里没有 sha256= 行。"
+            sed 's/^/    /' "$HONK_BIN.stamp" || true
+            exit 1
+          fi
+          if [ "$STAMP_BIN_SHA" != "$REAL_BIN_SHA" ]; then
+            echo "::error title=honk-core stamp 与二进制不符::stamp 记录 $STAMP_BIN_SHA，实际 $REAL_BIN_SHA。"
+            exit 1
+          fi
+          echo "OK: honk stamp matches binary (sha256=${REAL_BIN_SHA:0:16}...)."
 
           echo "OK: honk prebuilt honk-core is ready (${HONK_SIZE} bytes), zig rebuild will be skipped."
 
