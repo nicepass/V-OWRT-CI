@@ -7,12 +7,7 @@ CONFIG_PACKAGE_luci-app-autoreboot=y
 CONFIG_PACKAGE_luci-app-gecoosac=y
 CONFIG_PACKAGE_luci-app-diskmanager=y
 CONFIG_PACKAGE_luci-app-easytier=y
-#tailscale 已于 2026-12-08 停用清除（用户确认不再使用）：
-#  该界面包的 LUCI_DEPENDS 含 +tailscale +ip-full，是全仓库唯一引入 tailscale 本体的
-#  入口，故清除后固件不再自带 tailscale。Packages.sh 里对应的两个 UPDATE_PACKAGE
-#  （asvow 已归档版、Tokisaki community 版）也已一并停用。
-#  若日后需要恢复：取消下面一行注释，并从 Packages.sh 恢复任一源即可。
-#CONFIG_PACKAGE_luci-app-tailscale-community=y
+CONFIG_PACKAGE_luci-app-tailscale-community=y
 CONFIG_PACKAGE_luci-app-frpc=y
 CONFIG_PACKAGE_luci-app-filemanager=y
 #upnp 说明：此处原为 CONFIG_PACKAGE_luci-app-upnp=n。
