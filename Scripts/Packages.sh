@@ -100,7 +100,11 @@ UPDATE_PACKAGE "openclash" "vernesong/OpenClash" "dev" "pkg"
 UPDATE_PACKAGE "passwall" "Openwrt-Passwall/openwrt-passwall" "main" "pkg"
 UPDATE_PACKAGE "passwall2" "Openwrt-Passwall/openwrt-passwall2" "main" "pkg"
 
-UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
+# asvow/luci-app-tailscale 仓库 2025-05-09 已归档，且无任何 Config 选用不带
+# -community 的版本，属纯死链，2026-12-08 停用。
+# 注意：下一行 community 版仍在用（GENERAL.txt 的 CONFIG_PACKAGE_luci-app-tailscale-community=y），
+# 不可删除；它自带 feeds 覆盖版，故本行停用不影响 community 的获取。
+#UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
 UPDATE_PACKAGE "luci-app-tailscale-community" "Tokisaki-Galaxy/luci-app-tailscale-community" "master"
 UPDATE_PACKAGE "rtp2httpd" "stackia/rtp2httpd" "main"
 
