@@ -471,9 +471,9 @@ fi
 # 不需要把 services 改成 system。故整段删除而非改文件名。
 
 # =================================================================
-# 4. Tailscale & sing-box 启动脚本与 Makefile 兼容配置
+# 4. sing-box 启动脚本与 Makefile 兼容配置 + BBR/fq 预设
 # =================================================================
-echo "Applying Tailscale & sing-box compatibility fixes..."
+echo "Applying sing-box compatibility fixes..."
 mkdir -p "$FILES_DIR/etc/config" "$FILES_DIR/etc/init.d" "$FILES_DIR/etc/rc.d" "$FILES_DIR/etc/uci-defaults"
 
 # =================================================================
@@ -488,153 +488,17 @@ mkdir -p "$FILES_DIR/etc/sysctl.d"
 echo "net.core.default_qdisc=fq" > "$FILES_DIR/etc/sysctl.d/99-default-qdisc.conf"
 echo "fq qdisc (BBR recommended) preset applied!"
 
-cat > "$FILES_DIR/etc/config/tailscale" << 'EOF'
-config tailscale 'main'
-	option enabled '1'
-	option port '41641'
-	option fw_mode 'nftables'
-	option config_path '/etc/tailscale'
-
-config settings
-	option service_enabled '1'
-	option log_stdout '1'
-	option log_stderr '1'
-EOF
-
-cat > "$FILES_DIR/etc/init.d/tailscale" << 'EOF'
-#!/bin/sh /etc/rc.common
-
-START=95
-USE_PROCD=1
-PROGD=/usr/sbin/tailscaled
-
-start_service() {
-    config_load tailscale
-    local enabled fw_mode port config_path
-    
-    config_get_bool enabled 'main' enabled 1
-    config_get fw_mode 'main' fw_mode 'nftables'
-    config_get port 'main' port '41641'
-    config_get config_path 'main' config_path '/etc/tailscale'
-
-    [ "$enabled" -eq 0 ] && return 0
-
-    mkdir -p /var/run/tailscale
-    mkdir -p "$config_path"
-
-    $PROGD --cleanup
-    procd_open_instance
-    # 【关键 1】用 `env` 命令在命令行前缀注入环境变量，而不是依赖 procd 的 env。
-    # 原因：procd 的 `procd_set_param env` 是「设置整个 env 列表」而非追加
-    # （procd.sh 的 _procd_add_table 每次都 json_add_object 一个同名 object，
-    #  procd 解析时后者覆盖前者）。曾在同一 instance 内连续调用两次：
-    #     procd_set_param env TS_DEBUG_FIREWALL_MODE="$fw_mode"
-    #     procd_set_param env TS_NO_LOGS_NO_SUPPORT=true
-    # 结果前者被后者整个覆盖，TS_DEBUG_FIREWALL_MODE 丢失。
-    # 后果取决于 tailscale 版本：
-    #   - 1.80.3（如 24.10 feed）：回落到默认 iptables 模式，而本固件只有
-    #     nftables、没有 iptables 命令 → 启动即崩（procd crash loop）：
-    #       wgengine.NewUserspaceEngine(tun "tailscale0") error:
-    #         router.Up: setting netfilter mode:
-    #         exec: "iptables": executable file not found in $PATH
-    #   - 1.102.3（如 25.12 feed）：新版能自行检测并降级到 nftables，暂不显形，
-    #     但我们仍丧失了对防火墙模式的显式控制。
-    # 命令行 env 前缀不受 procd 行为影响，故作为首选方式。
-    procd_set_param command /usr/bin/env \
-        TS_DEBUG_FIREWALL_MODE="$fw_mode" \
-        TS_NO_LOGS_NO_SUPPORT=true \
-        $PROGD \
-        --port "$port" \
-        --state "$config_path/tailscaled.state" \
-        --socket /var/run/tailscale/tailscaled.sock
-
-    # 【关键 2】procd 的 env 也一并设置（双重保险），但必须一次调用传全部变量，
-    # 绝不可拆成多次 procd_set_param env（会互相覆盖，见上）。
-    procd_set_param env \
-        TS_DEBUG_FIREWALL_MODE="$fw_mode" \
-        TS_NO_LOGS_NO_SUPPORT=true
-
-    procd_set_param respawn
-    procd_close_instance
-}
-
-stop_service() {
-    $PROGD --cleanup
-    rm -rf /var/run/tailscale
-}
-EOF
-chmod +x "$FILES_DIR/etc/init.d/tailscale"
-
-ln -sf ../init.d/tailscale "$FILES_DIR/etc/rc.d/S95tailscale"
-
-cat > "$FILES_DIR/etc/uci-defaults/99-force-tailscale" << 'EOF'
-#!/bin/sh
-/etc/init.d/tailscale enable
-/etc/init.d/tailscale start
-exit 0
-EOF
-chmod +x "$FILES_DIR/etc/uci-defaults/99-force-tailscale"
-
-# 修复 Tailscale Makefile
-# 上游 install 段会装 ./files//tailscale.init 与 ./files//tailscale.conf
-# （注意双斜杠），而本脚本下方已自行生成 /etc/init.d/tailscale 与
-# /etc/config/tailscale，两者会冲突。此处删除上游那两行，让自定义版本生效。
-# 日志会打印实际命中与否，避免静默空转：
-#   "patched"    = 找到并删除了上游行
-#   "already ok" = 上游已无该行（幂等，可能上游已改）
-for TS_FILE in $(find "$PKG_PATH" "$FEEDS_DIR" -type f -path "*/tailscale/Makefile" 2>/dev/null); do
-	[ -f "$TS_FILE" ] || continue
-	if grep -q '/files' "$TS_FILE"; then
-		sed -i '/\/files/d' "$TS_FILE"
-		echo "tailscale Makefile patched (removed upstream ./files install lines): $TS_FILE"
-	else
-		echo "tailscale Makefile already ok (no ./files lines): $TS_FILE"
-	fi
-done
-
-# 修复 luci-app-tailscale-community 的未声明变量
-# 上游 748a6af 重构设备表格时误删了两个声明，导致前端抛 ReferenceError：
-#   - lastDevicesStatus: 过滤框输入时触发
-#   - peerTableHeaders:  渲染设备表格表头时触发
-for TS_VIEW in $(find "$PKG_PATH" "$FEEDS_DIR" -type f -path "*/resources/view/tailscale.js" 2>/dev/null); do
-	[ -f "$TS_VIEW" ] || continue
-
-	# 1) lastDevicesStatus：在 "let map;" 后注入声明
-	# 上游 d9a3954 已补回该声明，正常情况下此处为幂等跳过；
-	# 跳过时也打印日志，以免与"从未执行"混淆。
-	if ! grep -q 'let lastDevicesStatus' "$TS_VIEW"; then
-		if grep -q '^let map;' "$TS_VIEW"; then
-			sed -i 's/^let map;/let map;\nlet lastDevicesStatus = null;/' "$TS_VIEW" && \
-				echo "tailscale.js: lastDevicesStatus declaration injected! ($TS_VIEW)"
-		else
-			echo "warning: tailscale.js: lastDevicesStatus injection point not found; skipping ($TS_VIEW)"
-		fi
-	else
-		echo "tailscale.js: lastDevicesStatus already present, skip (upstream ok): $TS_VIEW"
-	fi
-
-	# 2) peerTableHeaders：在 "let map;" 后注入完整表头定义（8 列，与 renderPeerRows 对齐）
-	if ! grep -q 'const peerTableHeaders' "$TS_VIEW"; then
-		if grep -q '^let map;' "$TS_VIEW"; then
-			sed -i '/^let map;/a\
-const peerTableHeaders = [\
-	{ text: _('"'"'Status'"'"'), style: '"'"'width: 80px;'"'"' },\
-	{ text: _('"'"'Hostname'"'"') },\
-	{ text: _('"'"'Tailscale IP'"'"') },\
-	{ text: _('"'"'OS'"'"') },\
-	{ text: _('"'"'Connection Info'"'"') },\
-	{ text: _('"'"'RX'"'"') },\
-	{ text: _('"'"'TX'"'"') },\
-	{ text: _('"'"'Last Seen'"'"') }\
-];' "$TS_VIEW" && \
-				echo "tailscale.js: peerTableHeaders declaration injected! ($TS_VIEW)"
-		else
-			echo "warning: tailscale.js: peerTableHeaders injection point not found; skipping ($TS_VIEW)"
-		fi
-	else
-		echo "tailscale.js: peerTableHeaders already present, skip (upstream ok): $TS_VIEW"
-	fi
-done
+# ---------------------------------------------------------------
+# 2026-12-08 tailscale 已全面停用，本段原先无条件生成以下文件，现已删除：
+#   /etc/config/tailscale、/etc/init.d/tailscale、/etc/rc.d/S95tailscale、
+#   /etc/uci-defaults/99-force-tailscale
+# 关键原因：这些文件是无条件写入的，与固件是否包含 tailscale 包无关。
+# 停用 tailscale 后 S95tailscale 会在每次开机尝试启动不存在的
+# /usr/sbin/tailscaled，产生持续启动报错，故必须一并移除。
+# 同一段里原还有 tailscale Makefile 与 luci-app-tailscale-community
+# 的 tailscale.js 补丁（lastDevicesStatus / peerTableHeaders 注入），
+# 包已不存在，补丁永远不会命中，同样删除。
+# 若日后恢复 tailscale：从 git 历史取回本段（commit 0804265 之前的版本）。
 
 # 修复 sing-box Makefile，注入 Build/Prepare 钩子
 for SB_FILE in $(find "$PKG_PATH" "$FEEDS_DIR" -type f -path "*/sing-box/Makefile" 2>/dev/null); do

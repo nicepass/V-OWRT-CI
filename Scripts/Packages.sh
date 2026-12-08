@@ -100,8 +100,12 @@ UPDATE_PACKAGE "openclash" "vernesong/OpenClash" "dev" "pkg"
 UPDATE_PACKAGE "passwall" "Openwrt-Passwall/openwrt-passwall" "main" "pkg"
 UPDATE_PACKAGE "passwall2" "Openwrt-Passwall/openwrt-passwall2" "main" "pkg"
 
-UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
-UPDATE_PACKAGE "luci-app-tailscale-community" "Tokisaki-Galaxy/luci-app-tailscale-community" "master"
+# 2026-12-08 tailscale 插件已弃用，两个源一并停用：
+#   asvow/luci-app-tailscale           仓库 2025-05-09 已归档，且从无人使用
+#   Tokisaki-Galaxy/...-community      界面包，LUCI_DEPENDS 含 +tailscale，
+#                                      停用后固件不再自带 tailscale 本体（改用 CLI/其他方案）
+#UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
+#UPDATE_PACKAGE "luci-app-tailscale-community" "Tokisaki-Galaxy/luci-app-tailscale-community" "master"
 UPDATE_PACKAGE "rtp2httpd" "stackia/rtp2httpd" "main"
 
 #5G/CPE 模组与硬件监控（LianXia233 系列）
