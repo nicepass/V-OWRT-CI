@@ -81,10 +81,19 @@ jobs:
       #优先级最高且不参与冲突检测，是唯一正确的按目标裁剪通道。
       #mini-diskmanager 按需求一并移除（上游 1d5d27c 起包名改为
       #luci-app-diskmanager，来源从 4IceG 迁到 VIKINGYFY/packages）。
+      #
+      #2026-12-08：代理插件由 homeproxy 换成 honk。honk 本体与界面
+      #（luci-app-daeuniverse）的启用写在 Config/AIROHA-AN758x.txt 里，
+      #因为还需要配套的内核前提（BTF / XDP_SOCKETS 等），集中放在
+      #目标 Config 更清晰；此处只负责把 GENERAL.txt 带来的 homeproxy 关掉。
+      #注意：GENERAL.txt 在目标 Config 之后被 cat 追加，故 =n 只能写在
+      #WRT_PACKAGE（Settings.sh 在 cat 之后 echo，优先级最高）。
+      #WRT_PACKAGE 块内不可写 # 注释，注释会被原样 echo 进 .config。
       WRT_PACKAGE: |
         CONFIG_PACKAGE_luci-app-momo=n
         CONFIG_PACKAGE_luci-app-nikki=n
         CONFIG_PACKAGE_luci-app-honk=n
+        CONFIG_PACKAGE_luci-app-homeproxy=n
         CONFIG_PACKAGE_luci-app-diskmanager=n
         CONFIG_PACKAGE_luci-app-mini-diskmanager=n
         ${{ inputs.PACKAGE }}

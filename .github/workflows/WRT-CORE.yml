@@ -277,6 +277,38 @@ jobs:
         run: |
           cd ./wrt/
 
+          # ★2026-12-08：移除上游 feeds.conf.default 里 pbs05 的两个 pon feed。
+          #
+          # 背景：VIKINGYFY/immortalwrt 的 owrt 分支在 feeds.conf.default 里带了
+          #   src-git pon_drivers   https://github.com/pbs05/openwrt-pon-drivers.git
+          #   src-git pon_userspace https://github.com/pbs05/openwrt-pon-userspace.git
+          # 这两个是自建 feed，官方下载站没有对应目录。而 include/feeds.mk 的
+          # FeedSourcesAppendAPK 对【每一个已安装的 feed】都会无条件写一行下载地址：
+          #   $(foreach feed,$(FEEDS_AVAILABLE),$(if $(CONFIG_FEED_$(feed)),
+          #     echo '%U/packages/%A/$(feed)/packages.adb';))
+          # 于是非 PON 目标的固件里也带上
+          #   https://downloads.immortalwrt.org/snapshots/packages/<arch>/pon_drivers/packages.adb
+          #   https://downloads.immortalwrt.org/snapshots/packages/<arch>/pon_userspace/packages.adb
+          # 刷新软件列表时这两个 URL 必然 404（实测 nginx 404 Not Found）。
+          #
+          # ★注意：把 CONFIG_FEED_pon_drivers 设成 =n 是【无效】的 ——
+          #   CONFIG_FEED_<name> 是 string 型，值为 "n" 仍非空，$(if ...) 判真，
+          #   照样生成该行（只有 =m 才会被加 # 注释，见 feeds.mk 的 filter m 分支）。
+          # 唯一干净的做法是让 feed 根本不存在，即 FEEDS_AVAILABLE 里没有它。
+          #
+          # 仅 PONWRT 目标（SOURCE 含 ponwrt，即 pbs05/ponwrt）需要这两个 feed，
+          # 其余目标一律移除。
+          if [[ "${WRT_SOURCE}" != *"ponwrt"* ]]; then
+            if grep -qE 'pon_drivers|pon_userspace' feeds.conf.default 2>/dev/null; then
+              sed -i '/pon_drivers/d; /pon_userspace/d' feeds.conf.default
+              echo "Non-PON target (${WRT_SOURCE}): removed pon_drivers / pon_userspace from feeds.conf.default"
+              echo "  剩余 feed:"
+              grep -E '^src' feeds.conf.default | sed 's/^/    /'
+            fi
+          else
+            echo "PON target (${WRT_SOURCE}): keeping pon_drivers / pon_userspace feeds"
+          fi
+
           # QModem 是 OpenWrt Feed（多包结构：application/ driver/ luci/），
           # 必须经 feeds 机制安装 —— 直接 git clone 到 package/ 会使
           # package/QModem/ 下的包全部无法被扫描。

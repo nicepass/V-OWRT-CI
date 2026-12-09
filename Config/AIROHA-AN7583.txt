@@ -82,3 +82,39 @@ CONFIG_PACKAGE_i2c-tools=y
 #   znxt-zn515-mt7916-eeprom / kmod-phy-maxlinear / kmod-phy-realtek / wpad-openssl
 # 官方 configs/an7583.config 里这些是 =y，本目标刻意省略。若后续要 WiFi 再加回。
 #─────────────────────────────────────────────────────────────────────
+
+#─────────────────────────────────────────────────────────────────────
+# honk 代理引擎（2026-12-08 起本目标由 homeproxy 换成 honk）
+#
+# 与 AIROHA-AN7581 完全一致。honk 的 Makefile 声明 DEPENDS 含
+# @KERNEL_XDP_SOCKETS 与 CO-RE BTF 需求，二者缺任一则 honk 包在 kconfig
+# 中【完全不可见】（不会出现在 .config，也不报错）。
+#─────────────────────────────────────────────────────────────────────
+CONFIG_DEVEL=y
+CONFIG_BPF_TOOLCHAIN_HOST=y
+# CONFIG_BPF_TOOLCHAIN_NONE is not set
+CONFIG_KERNEL_BPF_EVENTS=y
+CONFIG_KERNEL_CGROUP_BPF=y
+CONFIG_KERNEL_DEBUG_INFO=y
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
+# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+CONFIG_KERNEL_XDP_SOCKETS=y
+CONFIG_KERNEL_KPROBES=y
+# CONFIG_KERNEL_ARM64_BRBE is not set
+
+#honk 运行时 kmod 依赖
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched-bpf=y
+CONFIG_PACKAGE_kmod-veth=y
+CONFIG_PACKAGE_kmod-nft-queue=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+
+CONFIG_PACKAGE_honk=y
+#honk 界面：上游 2026-11-28 起 luci-app-honk 改名 luci-app-daeuniverse
+#（统一界面，同时支持 honk 与 dae 两个引擎）。其 LUCI_DEPENDS 里
+#+DAEU_WITH_HONK:honk 与 +DAEU_WITH_DAE:dae 的 default 均为 y，
+#即选中界面会连带拉入两个引擎；本目标只要 honk，故显式关掉 dae。
+CONFIG_PACKAGE_luci-app-daeuniverse=y
+CONFIG_DAEU_WITH_HONK=y
+CONFIG_DAEU_WITH_DAE=n
