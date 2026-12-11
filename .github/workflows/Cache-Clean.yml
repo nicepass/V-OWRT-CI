@@ -4,9 +4,11 @@
 name: Cache-Clean
 
 on:
-  #自动清理：每周一早上4点
+  #自动清理：每周一早上4点（UTC 周日 20:23 = 北京周一 04:23）
+  #★分钟位同样避开 0，理由见 Auto-Clean.yml：整点是 GitHub Actions
+  #  schedule 的高负载窗口，容易被延迟或丢弃。
   schedule:
-    - cron: 0 20 * * 0
+    - cron: 23 20 * * 0
   #手动清理
   workflow_dispatch:
 
