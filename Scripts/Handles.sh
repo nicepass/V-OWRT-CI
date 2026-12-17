@@ -855,3 +855,50 @@ for IPQ_MK in "$TARGET_DIR/linux/qualcommax/image/ipq60xx.mk" \
 		echo "ath11k firmware ghost deps removed from $(basename "$IPQ_MK")"
 	fi
 done
+
+# =================================================================
+# 修复 x86 的 config-6.18 缺少新内核符号（上游 merge 6.18.67 后漏同步）
+# =================================================================
+# 现象：X86 / X86-M 编译时 target/linux 秒挂（Compile Firmware exit 2）：
+#   make[5]: Entering directory '.../linux-6.18.67'
+#     SYNC    include/config/auto.conf
+#   * Restart config...
+#     Smart Battery System (ACPI_SBS) [N/m/y/?] (NEW)
+#   make[8]: *** [scripts/kconfig/Makefile:85: syncconfig] Error 1
+#   make[5]: *** [.../Makefile:850: include/config/auto.conf] Error 2
+#   make[3]: *** [Makefile:29: ....modules] Error 2
+#   make[2]: *** [Makefile:12: compile] Error 2
+#
+# 根因：上游 2026-12-15 提交 33e2f3e
+#   "chore: merge ImmortalWrt upstream through 78eb1c4aeb2 — Integrate
+#    Linux 6.18.67"
+# 把内核升到 6.18.67，却没有同步 target/linux/x86/config-6.18
+# （该文件最后修改仍是 2026-08-24，4 个月没动过）。
+# 新内核带来的符号在 config-6.18 里没有条目 → kconfig 判为 (NEW) →
+# 非交互环境下等不到输入 → syncconfig 失败 → target/linux compile Error 2。
+#
+# 影响范围仅 x86：这 4 个符号都在 arch/x86 下（ACPI 智能电池、华硕 EC、
+# 微星 EC、三星 Q10），其它平台（rockchip/qualcommax/mediatek/airoha）
+# 没有它们，所以同批 MTK/QCA/AIROHA 全部 success、只有 OWRT 那条线挂。
+#
+# 缺失清单用 `make ARCH=x86 listnewconfig` 在整个内核树上实测得到，
+# 共 4 个（不是 1 个 —— 只补 ACPI_SBS 的话下一轮会接着报
+# SENSORS_ASUS_EC，要补就一次补全）：
+#   CONFIG_ACPI_SBS / CONFIG_SENSORS_ASUS_EC / CONFIG_MSI_EC /
+#   CONFIG_SAMSUNG_Q10
+# 实测验证：给内核 .config 追加这 4 行后 listnewconfig 输出为空。
+#
+# 幂等：逐符号检查是否已有条目（=y / =m / =n 或 "# ... is not set" 都算），
+# 已存在就跳过；上游自己修好之后这里自动变成 no-op，可以长期保留。
+# 只对 x86 生效：其它 target 没有 target/linux/x86/config-6.18 这个文件。
+# =================================================================
+X86_KCONFIG_MISSING_SYMS="ACPI_SBS SENSORS_ASUS_EC MSI_EC SAMSUNG_Q10"
+X86_KCONFIG_FILE="$TARGET_DIR/linux/x86/config-6.18"
+if [ -f "$X86_KCONFIG_FILE" ]; then
+	for X86_SYM in $X86_KCONFIG_MISSING_SYMS; do
+		if ! grep -qE "^(# )?CONFIG_${X86_SYM}(=| is not set)" "$X86_KCONFIG_FILE"; then
+			echo "# CONFIG_${X86_SYM} is not set" >> "$X86_KCONFIG_FILE"
+			echo "x86 config-6.18: added missing symbol CONFIG_${X86_SYM}"
+		fi
+	done
+fi
