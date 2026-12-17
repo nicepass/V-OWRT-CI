@@ -902,3 +902,43 @@ if [ -f "$X86_KCONFIG_FILE" ]; then
 		fi
 	done
 fi
+
+# =================================================================
+# 修复 uboot-rockchip 的 InstallDev 判断（上游 12-15 merge 引入的变量陷阱）
+# =================================================================
+# 现象：E20C（rockchip / radxa_e20c）在 target/linux install 阶段失败：
+#   make[5]: *** [.../tmp/immortalwrt-rockchip-armv8-radxa_e20c-squashfs-sysupgrade.img.gz] Error 1
+#   dd: failed to open '.../staging_dir/target-aarch64_generic_musl/image/
+#       radxa-e20c-rk3528-u-boot-rockchip.bin': No such file or directory
+#   ERROR: target/linux failed to build.
+#
+# 根因：上游 2026-12-15 merge 给 package/boot/uboot-rockchip/Makefile 加了
+# luckfox 板支持，并顺手把 Build/InstallDev 改成两段判断：
+#     ifneq ($(UBOOT_IMAGE),)
+#       $(foreach img,$(UBOOT_IMAGE), $(CP) $(PKG_BUILD_DIR)/$(img) ...)
+#     else ifneq ($(TPL),)
+#       $(CP) $(PKG_BUILD_DIR)/u-boot-rockchip.bin ...   ← e20c 本应走这里
+# 但 include/u-boot.mk 的 U-Boot/Init 在每个 variant eval 时都会重置：
+#     UBOOT_IMAGE:=u-boot.bin
+# radxa-e20c-rk3528 与 rk3528/Default 都不覆盖它 → UBOOT_IMAGE 恒为
+# "u-boot.bin"（非空）→ 第一分支永远为真 → 永远不会复制 u-boot-rockchip.bin
+# → staging_dir/image 里没有这个文件 → dd 失败。
+# 全文件只有 luckfox-pico-mini-b-rv1103 一处真正设置了 UBOOT_IMAGE。
+#
+# 修复：把判断改成只对「含 u-boot.bin 之外镜像」的板子走多镜像分支：
+#     ifneq ($(filter-out u-boot.bin,$(UBOOT_IMAGE)),)
+#   luckfox（4 个镜像）→ filter-out 后剩 3 个 → 仍走第一分支，不受影响
+#   e20c（只有默认 u-boot.bin）→ filter-out 后为空 → 落 else ifneq TPL →
+#   正常复制 u-boot-rockchip.bin
+#
+# 幂等：grep 原样，改过就跳过；上游修好后这里自动 no-op。
+# 只影响 package/boot/uboot-rockchip 这一个包的 InstallDev 判断，其它平台
+# （uboot-mediatek 等）没有这个分支，完全不受影响。
+# =================================================================
+UBOOT_RK_MK="$PKG_PATH/boot/uboot-rockchip/Makefile"
+if [ -f "$UBOOT_RK_MK" ]; then
+	if grep -qF 'ifneq ($(UBOOT_IMAGE),)' "$UBOOT_RK_MK"; then
+		sed -i 's|ifneq ($(UBOOT_IMAGE),)|ifneq ($(filter-out u-boot.bin,$(UBOOT_IMAGE)),)|' "$UBOOT_RK_MK"
+		echo "uboot-rockchip: patched InstallDev UBOOT_IMAGE check"
+	fi
+fi
