@@ -35,12 +35,11 @@ permissions: write-all
 jobs:
   config:
     name: ${{matrix.CONFIG}}
-    if: ${{ !inputs.ONLY || inputs.ONLY == matrix.CONFIG }}
     strategy:
       fail-fast: false
       #max-parallel: 3
       matrix:
-        CONFIG: [IPQ60XX-WIFI-YES-CPE, IPQ807X-WIFI-YES, IPQ60XX-WIFI-NO-DOCKERIPTV, IPQ60XX-WIFI-NO-IPTV]
+        CONFIG: ${{ (inputs.ONLY != '' && fromJSON(format('["{0}"]', inputs.ONLY))) || fromJSON('["IPQ60XX-WIFI-YES-CPE", "IPQ807X-WIFI-YES", "IPQ60XX-WIFI-NO-DOCKERIPTV", "IPQ60XX-WIFI-NO-IPTV"]') }}
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
         include:
