@@ -23,6 +23,10 @@ on:
         default: 'false'
         required: false
         type: boolean
+      ONLY:
+        description: '只编译指定的 CONFIG（留空 = 全部）'
+        required: false
+        type: string
 
 #CI权限
 permissions: write-all
@@ -31,6 +35,7 @@ permissions: write-all
 jobs:
   config:
     name: ${{matrix.CONFIG}}
+    if: ${{ !inputs.ONLY || inputs.ONLY == matrix.CONFIG }}
     strategy:
       fail-fast: false
       #max-parallel: 3
@@ -47,6 +52,8 @@ jobs:
           - CONFIG: IPQ807X-WIFI-YES
             TRIM_PACKAGE: |
               CONFIG_PACKAGE_luci-app-homeproxy=n
+              CONFIG_PACKAGE_luci-app-momo=n
+              CONFIG_PACKAGE_momo=n
               CONFIG_PACKAGE_sing-box=n
               CONFIG_PACKAGE_luci-app-gecoosac=n
               CONFIG_PACKAGE_gecoosac=n
