@@ -38,6 +38,26 @@ jobs:
         CONFIG: [IPQ60XX-WIFI-YES-CPE, IPQ807X-WIFI-YES, IPQ60XX-WIFI-NO-DOCKERIPTV, IPQ60XX-WIFI-NO-IPTV]
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
+        include:
+          # IPQ807X-WIFI-YES（Redmi AX6）闪存只有 102MB，root squashfs 已 83.5MB。
+          # 2026-12-22 瘦身：去掉 homeproxy(sing-box)、gecoosac 和存储类包，
+          # 并启用 easytier-noweb（core+cli，不带 9MB 的 easytier-web-embed）。
+          # 这些包在 GENERAL.txt 里是 =y，写进目标 Config 会被覆盖并触发冲突检测，
+          # 所以按 AIROHA-ALL 先例走 WRT_PACKAGE（Scripts/Settings.sh 最后 echo 进 .config）。
+          - CONFIG: IPQ807X-WIFI-YES
+            TRIM_PACKAGE: |
+              CONFIG_PACKAGE_luci-app-homeproxy=n
+              CONFIG_PACKAGE_sing-box=n
+              CONFIG_PACKAGE_luci-app-gecoosac=n
+              CONFIG_PACKAGE_gecoosac=n
+              CONFIG_PACKAGE_luci-app-diskmanager=n
+              CONFIG_PACKAGE_kmod-fs-btrfs=n
+              CONFIG_PACKAGE_kmod-nvme=n
+              CONFIG_PACKAGE_libnvme=n
+              CONFIG_PACKAGE_nvme-cli=n
+              CONFIG_PACKAGE_smartmontools=n
+              CONFIG_PACKAGE_smartmontools-drivedb=n
+              CONFIG_PACKAGE_easytier-noweb=y
 
     #调用公用编译核心WRT-CORE.yml
     uses: ./.github/workflows/WRT-CORE.yml
@@ -63,6 +83,8 @@ jobs:
       #源码名称
       WRT_SOURCE: ${{matrix.SOURCE}}
       #插件调整
-      WRT_PACKAGE: ${{inputs.PACKAGE}}
+      WRT_PACKAGE: |
+        ${{matrix.TRIM_PACKAGE}}
+        ${{inputs.PACKAGE}}
       #仅输出配置文件
       WRT_TEST: ${{inputs.TEST || false}}
