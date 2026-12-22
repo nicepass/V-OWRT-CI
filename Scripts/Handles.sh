@@ -942,3 +942,20 @@ if [ -f "$UBOOT_RK_MK" ]; then
 		echo "uboot-rockchip: patched InstallDev UBOOT_IMAGE check"
 	fi
 fi
+
+# =================================================================
+# EasyTier 版本对齐：上游 luci-app-easytier 的 version.mk 仍写 2.7.0，
+# 但 EasyTier 2.7.1 已发布（插件仓库未 bump）。
+# easytier / easytier-noweb / luci-app-easytier 三个包的 PKG_VERSION
+# 与下载 URL 都读 version.mk 的 EASYTIER_VERSION → 改这一处即可统一到 2.7.1。
+# 幂等：已经是 2.7.1 就跳过；上游 bump 之后这里变 no-op 也可以长期保留。
+# =================================================================
+ET_VERSION_MK="$PKG_PATH/luci-app-easytier/version.mk"
+if [ -f "$ET_VERSION_MK" ]; then
+	if grep -qE '^EASYTIER_VERSION=2\.7\.1[[:space:]]*$' "$ET_VERSION_MK"; then
+		echo "easytier: version.mk already 2.7.1"
+	else
+		sed -i -E 's/^EASYTIER_VERSION=.*/EASYTIER_VERSION=2.7.1/' "$ET_VERSION_MK"
+		echo "easytier: version.mk -> $(grep -E '^EASYTIER_VERSION=' "$ET_VERSION_MK")"
+	fi
+fi
