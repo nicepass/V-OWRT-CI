@@ -985,3 +985,27 @@ for PON_RUST_MK in $(grep -rlF 'feeds/packages/lang/rust/rust-package.mk' \
 	sed -i '/^PKG_BUILD_DEPENDS:=rust\/host[[:space:]]*$/d' "$PON_RUST_MK"
 	echo "rust pkg include: patched ${PON_RUST_MK#$WRT_DIR/}"
 done
+
+# 新版 include/rust-package.mk 走 cargo 离线模式：
+#     CARGO_PKG_ARGS = $(if $(PKG_SKIP_DOWNLOAD),,--offline)
+# 上游的设计是「每个包自带 vendor tarball + .cargo/config.toml 指向 vendor/」。
+# 但 pon_userspace 这两个包是旧式写法：源码就在 feed 目录里（PKG_URL 是 tree
+# URL、无 PKG_SOURCE），没有 vendor 目录，offline 下解析依赖直接失败：
+#     Installing airoha-pon-daemons v0.3.0 (...)
+#     error: no matching package named `aes` found
+#     location searched: crates.io index
+#     note: offline mode (via `--offline`) can sometimes cause surprising failures
+#     make[3]: *** [Makefile:49: .../airoha-pon-daemons-0.3.0/.built] Error 101
+# 让 PKG_SKIP_DOWNLOAD 非空即可去掉 --offline（CARGO_PKG_ARGS 是递归展开变量，
+# 在使用时才求值，所以写在 include 之后也生效；download.mk 早在 include
+# package.mk 时就按空值评估过了，这里不会改变下载行为）。cargo 于是联网解析
+# crates.io，Cargo.lock 又在（--locked 仍生效），版本仍是锁定的。
+# 只扫 pon_userspace：feeds/packages 里的 Rust 包本来带 vendor，不能动。
+# 幂等：已有 PKG_SKIP_DOWNLOAD 定义就跳过。
+for PON_RUST_MK in $(grep -rlE '^[[:space:]]*include.*rust-package\.mk' \
+		"$FEEDS_DIR/pon_userspace" 2>/dev/null); do
+	if ! grep -q '^PKG_SKIP_DOWNLOAD' "$PON_RUST_MK"; then
+		printf '\n# 旧式 Rust 包（源码在 feed 目录内、无 vendor tarball）：\n# 让 CARGO_PKG_ARGS 不再加 --offline，cargo 联网解析 crates.io\nPKG_SKIP_DOWNLOAD:=1\n' >> "$PON_RUST_MK"
+		echo "rust pkg offline: PKG_SKIP_DOWNLOAD set in ${PON_RUST_MK#$WRT_DIR/}"
+	fi
+done
