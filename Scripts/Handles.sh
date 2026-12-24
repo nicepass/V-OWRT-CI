@@ -1015,4 +1015,14 @@ for PON_RUST_MK in $(grep -rlE '^[[:space:]]*include.*rust-package\.mk' \
 		sed -i '/^[[:space:]]*include.*rust-package\.mk/a PKG_SKIP_DOWNLOAD:=1' "$PON_RUST_MK"
 		echo "rust pkg offline: PKG_SKIP_DOWNLOAD set in ${PON_RUST_MK#$WRT_DIR/}"
 	fi
+	# 依赖变量也得换新名字：include/rust-values.mk 里
+	#   RUST_ARCH_DEPENDS  = 只有架构约束
+	#   RUST_PKG_DEPENDS   = RUST_ARCH_DEPENDS + 动态链接时的 +USE_RUST_TOOLCHAIN:libstd-rust
+	# 新方案（CONFIG_USE_RUST_TOOLCHAIN + RUST_PREFER_DYNAMIC 默认 y）下 Rust 包
+	# 链接共享 libstd，打包时会做库依赖检查，旧写法会失败：
+	#   Package airoha-pond is missing dependencies for the following libraries:
+	#   libstd-0b4029917f56506742ce425bd771bfd52d1f2ce798c25b1e755803e0adcbcfc7.so
+	#   make[3]: *** [Makefile:60: .../airoha-pond-0.3.0-r5.apk] Error 1
+	# 上游其他 Rust 包（如 feeds/packages 的 shadowsocks-rust）都用 $(RUST_PKG_DEPENDS)。
+	sed -i 's|\$(RUST_ARCH_DEPENDS)|$(RUST_PKG_DEPENDS)|' "$PON_RUST_MK"
 done
