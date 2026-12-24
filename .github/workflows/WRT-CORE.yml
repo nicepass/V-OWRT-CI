@@ -602,13 +602,21 @@ jobs:
 
           echo "OK: honk prebuilt honk-core is ready (${HONK_SIZE} bytes), zig rebuild will be skipped."
 
-      - name: Prepare Rust Toolchain
-        if: ${{ !inputs.WRT_TEST }}
-        run: |
-          cd ./wrt/
-
-          bash "$GITHUB_WORKSPACE/.github/scripts/prepare-rust.sh"
-
+      # 这里原先有一步 prepare-rust.sh，用 runner 自带的 rust 冒充 packages feed 的
+      # rust/host 包。该方案已失效：immortalwrt/packages 的 3a9f8b5（"rust: remove
+      # the Rust toolchain"）删掉了整个 lang/rust（含 rust-values.mk），因为
+      # openwrt 429ccec264（"tools/rust: add Rust host compiler"）把 Rust 工具链
+      # 搬进了 build system 的 tools/rust。脚本硬编码 include
+      # feeds/packages/lang/rust/rust-values.mk，文件没了就
+      #   make: *** No rule to make target '.../rust-values.mk'.  Stop.
+      # 所有 job 死在 exit code 2。
+      #
+      # 新方案不需要我们做任何事：toolchain/Config.in 的 choice 默认
+      # RUST_TOOLCHAIN_PREBUILT，USE_RUST_PREBUILT 默认 y（前提
+      # HOST_HAS_PREBUILT_RUST 为真，由 config/check-rust-prebuilt.sh 对
+      # x86_64-gnu 返回 y），build system 自动下载官方 prebuilt 的
+      # rustc/cargo/rust-std/rust-src/llvm-tools 并解压到 staging_dir/host。
+      # 只下载解压、不编译，比旧方案还省时间。
       - name: Download Packages
         if: ${{ !inputs.WRT_TEST }}
         # 步骤级硬超时（GitHub 原生）。这一层无论如何都要有：即使脚本内部
