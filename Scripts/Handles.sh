@@ -959,3 +959,29 @@ if [ -f "$ET_VERSION_MK" ]; then
 		echo "easytier: version.mk -> $(grep -E '^EASYTIER_VERSION=' "$ET_VERSION_MK")"
 	fi
 fi
+
+# =================================================================
+# 修复 pon_userspace 里 Rust 包的过时 include 路径
+# =================================================================
+# 上游 immortalwrt/packages 的 3a9f8b5（"rust: remove the Rust toolchain"）
+# 删掉了 feeds/packages/lang/rust —— 因为 openwrt 429ccec264
+# （"tools/rust: add Rust host compiler"）把 Rust 工具链搬进了 build system，
+# rust-package.mk / rust-values.mk 现在在 build system 的 include/ 下。
+# 但 pbs05/openwrt-pon-userspace 的两个包仍写旧路径（各自 Makefile:16）：
+#   airoha-pon-daemons、airoha-ponctl
+#     include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
+# AIROHA-ALL 编到这里就挂：
+#   Makefile:16: .../feeds/packages/lang/rust/rust-package.mk: No such file or directory
+#   make[3]: *** No rule to make target ...  Stop.
+#   ERROR: package/feeds/pon_userspace/airoha-pon-daemons failed to build.
+# 新的 include/rust-package.mk 提供同名宏（RustBinPackage / Build/Compile/Cargo），
+# 它 include 的 include/rust-values.mk 也仍提供 RUST_ARCH_DEPENDS，改路径即可。
+# 同时清掉 PKG_BUILD_DEPENDS:=rust/host —— 该包已不存在（rust-package.mk 自己会
+# 加 libstd-rust 依赖，tools/rust 作为 host tool 本就先于包编译）。
+# 幂等：只有还写着旧路径的文件才会被改；上游改好后这里自动 no-op。
+for PON_RUST_MK in $(grep -rlF 'feeds/packages/lang/rust/rust-package.mk' \
+		"$FEEDS_DIR" "$PKG_PATH" 2>/dev/null); do
+	sed -i 's|\$(TOPDIR)/feeds/packages/lang/rust/rust-package\.mk|$(INCLUDE_DIR)/rust-package.mk|' "$PON_RUST_MK"
+	sed -i '/^PKG_BUILD_DEPENDS:=rust\/host[[:space:]]*$/d' "$PON_RUST_MK"
+	echo "rust pkg include: patched ${PON_RUST_MK#$WRT_DIR/}"
+done
