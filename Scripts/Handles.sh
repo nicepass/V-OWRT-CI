@@ -1002,10 +1002,17 @@ done
 # crates.io，Cargo.lock 又在（--locked 仍生效），版本仍是锁定的。
 # 只扫 pon_userspace：feeds/packages 里的 Rust 包本来带 vendor，不能动。
 # 幂等：已有 PKG_SKIP_DOWNLOAD 定义就跳过。
+#
+# ★ 必须插在 include rust-package.mk 之后、$(eval $(call BuildPackage,...)) 之前，
+#   不能追加到文件末尾。OpenWrt 的 BuildPackage 是 $(eval $(call ...))，eval 阶段就
+#   把 $(call Build/Compile) 展开成静态文本（--offline 在那时被固定下来），所以
+#   末尾赋值来不及。实测（o41，最小 Makefile）：
+#       SKIP:=1 在 eval 之后 → cargo --offline     ❌
+#       SKIP:=1 在 eval 之前 → cargo               ✅
 for PON_RUST_MK in $(grep -rlE '^[[:space:]]*include.*rust-package\.mk' \
 		"$FEEDS_DIR/pon_userspace" 2>/dev/null); do
 	if ! grep -q '^PKG_SKIP_DOWNLOAD' "$PON_RUST_MK"; then
-		printf '\n# 旧式 Rust 包（源码在 feed 目录内、无 vendor tarball）：\n# 让 CARGO_PKG_ARGS 不再加 --offline，cargo 联网解析 crates.io\nPKG_SKIP_DOWNLOAD:=1\n' >> "$PON_RUST_MK"
+		sed -i '/^[[:space:]]*include.*rust-package\.mk/a PKG_SKIP_DOWNLOAD:=1' "$PON_RUST_MK"
 		echo "rust pkg offline: PKG_SKIP_DOWNLOAD set in ${PON_RUST_MK#$WRT_DIR/}"
 	fi
 done
