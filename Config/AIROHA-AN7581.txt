@@ -111,3 +111,21 @@ CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-daeuniverse=y
 CONFIG_DAEU_WITH_HONK=y
 CONFIG_DAEU_WITH_DAE=n
+
+# ===== Rust 工具链 =====
+# pon_userspace 的 airoha-pond / airoha-ponctl 是 Rust 包。pbs05/ponwrt 这棵树的
+# toolchain/Config.in 里 Rust toolchain 的 choice 默认是 RUST_TOOLCHAIN_NONE
+# （只有 EXPERIMENTAL 时才默认 PREBUILT；VIKINGYFY 的树才是无条件默认 PREBUILT），
+# 而 feeds/packages 已经删掉了 lang/rust（上游 immortalwrt/packages 3a9f8b5
+# "rust: remove the Rust toolchain"），于是 include/rust-values.mk 落到 else 分支：
+#     CARGO:=$(STAGING_DIR)/host/bin/cargo    ← 旧 rust/host 的位置，文件已不存在
+# 编译 airoha-pon-daemons 时报：
+#   bash: .../staging_dir/target-aarch64_cortex-a53_musl/host/bin/cargo: No such file or directory
+#   ERROR: package/feeds/pon_userspace/airoha-pon-daemons failed to build.
+# 显式选 prebuilt：RUST_TOOLCHAINOPTS 的 prompt 带 "if DEVEL"（本文件已开 DEVEL），
+# RUST_TOOLCHAIN_PREBUILT 在 pbs05 树里只 depends on !TARGET_mpc85xx，可选。
+# 选中后 USE_RUST_TOOLCHAIN=y → CARGO 走 $(STAGING_DIR_HOST)/bin/cargo，
+# tools/rust 自动下载 rustc/cargo/rust-std/rust-src/llvm-tools 的官方预编译包；
+# 目标的 cross rust-std 仍由 package/libs/libstd-rust 从源码编译（上游设计）。
+CONFIG_RUST_TOOLCHAINOPTS=y
+CONFIG_RUST_TOOLCHAIN_PREBUILT=y
