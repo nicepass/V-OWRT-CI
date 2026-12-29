@@ -94,6 +94,30 @@ UPDATE_PACKAGE "footstrap" "VizzleTF/luci-theme-footstrap" "main"
 # 默认模式只会克隆根目录，两个子包的 Makefile 都无法被扫描到。
 UPDATE_PACKAGE "vantage" "anothaDev/luci-theme-vantage" "main" "pkg"
 
+# MaoFan（猫点饭）主题：仓库 packages/ 下有 4 个包
+#   luci-theme-maofan（主题）/ luci-app-maofan（家庭网络仪表盘）/
+#   maofan-data（数据包，依赖 ucode* 与 rpcd）/ maofan-stun（60KB 纯 C 静态 STUN 工具）
+# 同样是多包结构，但不能用上面 vantage 那种 pkg 模式：pkg 模式是
+#     find $REPO_PATH/*/ -iname "*$PKG_NAME*" -prune -exec cp -rf {} ./package \;
+#     rm -rf $REPO_PATH
+# 本仓库里恰好有个与仓库同名的包 luci-theme-maofan，$REPO_PATH 正是
+# ./package/luci-theme-maofan：cp 到 ./package/ 之后又被 rm -rf $REPO_PATH 删掉。
+# bash 模拟该目录结构实测：
+#     cp 后  luci-app-maofan luci-theme-maofan maofan-data maofan-stun
+#     rm 后  luci-app-maofan maofan-data maofan-stun      ← 主题本体没了
+# 所以自己 clone 到 ./tmp，再把这 4 个包逐个 cp 到 ./package/（平铺到一级目录，
+# 与 pkg 模式期望的最终布局一致，OpenWrt 能扫到），最后删掉临时 clone。
+MAOFAN_REPO_DIR=./tmp/maofan-theme-repo
+rm -rf "$MAOFAN_REPO_DIR"
+git clone --depth=1 --single-branch --branch main \
+	https://github.com/huladabang/luci-theme-maofan.git "$MAOFAN_REPO_DIR"
+mkdir -p ./package
+for MAOFAN_PKG in "$MAOFAN_REPO_DIR"/packages/*/; do
+	cp -rf "$MAOFAN_PKG" ./package/
+done
+rm -rf "$MAOFAN_REPO_DIR"
+ls -d ./package/luci-theme-maofan ./package/luci-app-maofan ./package/maofan-data ./package/maofan-stun
+
 UPDATE_PACKAGE "momo" "nikkinikki-org/OpenWrt-momo" "main"
 UPDATE_PACKAGE "nikki" "nikkinikki-org/OpenWrt-nikki" "main"
 UPDATE_PACKAGE "openclash" "vernesong/OpenClash" "dev" "pkg"
