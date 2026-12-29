@@ -945,19 +945,35 @@ fi
 
 # =================================================================
 # EasyTier 版本对齐：上游 luci-app-easytier 的 version.mk 仍写 2.7.0，
-# 但 EasyTier 2.7.1 已发布（插件仓库未 bump）。
-# easytier / easytier-noweb / luci-app-easytier 三个包的 PKG_VERSION
-# 与下载 URL 都读 version.mk 的 EASYTIER_VERSION → 改这一处即可统一到 2.7.1。
-# 幂等：已经是 2.7.1 就跳过；上游 bump 之后这里变 no-op 也可以长期保留。
+# 但 EasyTier 2.7.2 已发布（插件仓库未 bump）。
+#
+# 关键坑：三个 Makefile 里的
+#   -include $(dir $(lastword $(MAKEFILE_LIST)))../version.mk
+# 在 OpenWrt 里是**失效**的：include $(TOPDIR)/rules.mk 之后
+# MAKEFILE_LIST 的 lastword 已经变成 rules.mk 引入的某个 include/*.mk，
+# $(dir ...)/../version.mk 指向 $(TOPDIR)/version.mk（不存在），-include 静默忽略，
+# EASYTIER_VERSION 为空 → PKG_VERSION 退回兜底 2.7.0
+# （所以只改 version.mk 时包版本始终 2.7.0，日志里 sed 明明成功了）。
+# 这里：改 version.mk 的值 + 把三个 Makefile 的 include 改成绝对路径。
+# 幂等：已是 2.7.2 且 include 已修则跳过。
 # =================================================================
 ET_VERSION_MK="$PKG_PATH/luci-app-easytier/version.mk"
 if [ -f "$ET_VERSION_MK" ]; then
-	if grep -qE '^EASYTIER_VERSION=2\.7\.1[[:space:]]*$' "$ET_VERSION_MK"; then
-		echo "easytier: version.mk already 2.7.1"
+	if grep -qE '^EASYTIER_VERSION=2\.7\.2[[:space:]]*$' "$ET_VERSION_MK"; then
+		echo "easytier: version.mk already 2.7.2"
 	else
-		sed -i -E 's/^EASYTIER_VERSION=.*/EASYTIER_VERSION=2.7.1/' "$ET_VERSION_MK"
+		sed -i -E 's/^EASYTIER_VERSION=.*/EASYTIER_VERSION=2.7.2/' "$ET_VERSION_MK"
 		echo "easytier: version.mk -> $(grep -E '^EASYTIER_VERSION=' "$ET_VERSION_MK")"
 	fi
+	for et_mk in "$PKG_PATH/luci-app-easytier/easytier/Makefile" \
+	             "$PKG_PATH/luci-app-easytier/easytier-noweb/Makefile" \
+	             "$PKG_PATH/luci-app-easytier/luci-app-easytier/Makefile"; do
+		[ -f "$et_mk" ] || continue
+		if grep -qF 'lastword $(MAKEFILE_LIST)' "$et_mk"; then
+			sed -i 's|-include $(dir $(lastword $(MAKEFILE_LIST)))../version.mk|-include $(TOPDIR)/package/luci-app-easytier/version.mk|' "$et_mk"
+			echo "easytier: fixed version.mk include in $(basename "$(dirname "$et_mk")")/Makefile"
+		fi
+	done
 fi
 
 # =================================================================
